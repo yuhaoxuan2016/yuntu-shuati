@@ -21,6 +21,7 @@
         <button class="exam-btn" @click="$router.push('/exams')"><img class="btn-icon" src="/icons/exam.gif" alt="考试" /> 考试</button>
         <button class="mix-exam-btn" @click="$router.push('/mix-exam')"><img class="btn-icon" src="/icons/mix.gif" alt="综合抽题" /> 综合抽题</button>
         <a class="calc-btn" href="/calc/" target="_blank" rel="noopener">🧮 计算器</a>
+        <a class="calc-btn calendar-btn" href="/calendar/" target="_blank" rel="noopener">📅 班表</a>
         <button class="new-bank-btn" @click="showNew = true">+ 新建题库</button>
       </div>
       <!-- 跨库聚合入口（2026-09-29）：订阅库不落本地行，原先错题/收藏只有库卡上的入口
@@ -1325,6 +1326,9 @@ onBeforeUnmount(() => {
 .mix-exam-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4); }
 .calc-btn { padding: 9px 18px; background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%); color: #fff; border: none; border-radius: var(--radius-md); font-size: 14px; cursor: pointer; font-weight: 500; transition: background 0.15s, transform 0.1s; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .calc-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22); }
+/* 小兔倒班日历入口（2026-11-13）：与计算器同一套按钮外观，换品牌绿，别抢主操作 */
+.calendar-btn { background: linear-gradient(135deg, #42b883 0%, #2f9e6e 100%); box-shadow: 0 2px 6px rgba(66, 184, 131, 0.32); }
+.calendar-btn:hover { box-shadow: 0 4px 12px rgba(66, 184, 131, 0.4); }
 
 /* 每日激励卡 */
 .daily-card {

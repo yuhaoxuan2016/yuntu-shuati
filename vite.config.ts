@@ -191,7 +191,9 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
     },
     build: {
-      target: "es2019",
+      // 默认还是 es2019。Windows 上 esbuild 偶发「临时文件删不掉（Access is denied）」，
+      // 用 BUILD_TARGET=esnext 可以跳过降级转译、绕开那一步（2026-11-13 实测）。
+      target: process.env.BUILD_TARGET || "es2019",
       // 桌面版：dist 由打包前手动清理（vite 自动清空 dist/assets 会触发环境 safe-delete 批量拦截）
       emptyOutDir: !isDesktop,
     },
