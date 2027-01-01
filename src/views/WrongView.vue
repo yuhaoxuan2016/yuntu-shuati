@@ -7,12 +7,16 @@
       <button :class="{ active: tab === 'mastered' }" @click="tab = 'mastered'">已掌握（{{ isGlobal ? globalMasteredTotal : masteredIds.length }}）</button>
     </div>
 
+    <div class="list-search">
+      <input v-model="searchKw" type="text" placeholder="搜索题干关键词" />
+    </div>
+
     <!-- 聚合态：按库分组，组头能跳回单库（跨库连续重练这轮不做） -->
     <template v-if="isGlobal">
-      <div v-if="!(tab === 'pending' ? groups.length : masteredGroups.length)" class="empty">
-        {{ tab === 'pending' ? '暂无错题，继续加油！' : '还没有已掌握的错题' }}
+      <div v-if="!(tab === 'pending' ? shownGroups.length : shownMasteredGroups.length)" class="empty">
+        {{ tab === 'pending' ? (kwNorm ? '没有匹配的题目' : '暂无错题，继续加油！') : (kwNorm ? '没有匹配的题目' : '还没有已掌握的错题') }}
       </div>
-      <section v-for="g in (tab === 'pending' ? groups : masteredGroups)" :key="String(g.key)" class="bank-group">
+      <section v-for="g in (tab === 'pending' ? shownGroups : shownMasteredGroups)" :key="String(g.key)" class="bank-group">
         <h3 class="group-head">
           <span class="group-name">{{ g.name }}<span class="group-count">· {{ g.count }}</span></span>
           <router-link class="group-link" :to="`/wrong/${encodeURIComponent(String(g.key))}`">只看这个库</router-link>
@@ -138,8 +142,9 @@
         </div>
 
         <p v-if="!practicing" class="hint">已掌握 {{ masteredIds.length }} 题 · 点击题目可重做（答错会自动移回错题本）</p>
+        <p v-if="!practicing && masteredIds.length && !filteredMasteredIds.length" class="hint">没有匹配的题目</p>
         <ul v-if="!practicing" class="mastered-list">
-          <li v-for="id in masteredIds" :key="id" @click="jumpToMastered(id)" class="mastered-item">
+          <li v-for="id in filteredMasteredIds" :key="id" @click="jumpToMastered(id)" class="mastered-item">
             <span>{{ getQuestionPreview(id) }}</span>
             <span v-if="totalWrongMap.get(id)" class="wrong-count-tag" :class="{ stubborn: (totalWrongMap.get(id) || 0) >= 3 }">🔁 曾错 {{ totalWrongMap.get(id) }} 次</span>
             <button class="restore-btn" @click.stop="restoreToPending(id)">放回错题</button>
@@ -158,7 +163,7 @@ import { api, Question, resolveBankId } from '../utils/api'
 import { toastError, toastSuccess, toastInfo } from '../utils/toast'
 import QuestionCard from '../components/QuestionCard.vue'
 import { classifyQuestionType } from '../lib/exam'
-import { groupRecords, loadQuestionsByBank, type BankGroup } from '../lib/records-aggregate'
+import { groupRecords, loadQuestionsByBank, filterBankGroups, type BankGroup } from '../lib/records-aggregate'
 import { sortByWrongCountDesc, STUBBORN_MIN } from '../lib/wrong-order'
 
 const route = useRoute()
@@ -194,6 +199,8 @@ const current = ref<Question | null>(null)
 const tab = ref<'pending' | 'mastered'>('pending')
 const practiceMode = ref<'pending' | 'mastered'>('pending')  // 当前练习队列来源：待重练 / 已掌握重练
 const selectedType = ref<string>('all')  // 选中的题型筛选
+const searchKw = ref('')
+const kwNorm = computed(() => searchKw.value.trim().toLowerCase())
 // 2026-10-03：只看顽固（错 STUBBORN_MIN 次以上）——让「错得最多的题」可直接定位
 const stubbornOnly = ref(false)
 const stubbornCount = computed(() => wrongIds.value.filter(id => (totalWrongMap.value.get(id) || 0) >= STUBBORN_MIN).length)
@@ -246,14 +253,29 @@ const filteredWrongIds = computed(() => {
   if (stubbornOnly.value) {
     ids = ids.filter(id => (totalWrongMap.value.get(id) || 0) >= STUBBORN_MIN)
   }
+  const kw = kwNorm.value
+  if (kw) ids = ids.filter(id => {
+    const q = allQuestions.value.find(q => q.id === id)
+    return q && String(q.stem || '').toLowerCase().includes(kw)
+  })
   return sortByWrongCountDesc(ids, id => totalWrongMap.value.get(id) || 0)
 })
 
 // 筛选把列表清空时的提示要区分「本来就没错题」和「筛没了」
 const emptyText = computed(() => {
   if (!wrongIds.value.length) return '暂无错题，继续加油！'
+  if (searchKw.value.trim()) return '没有匹配的题目'
   if (stubbornOnly.value) return `没有错 ${STUBBORN_MIN} 次以上的题`
   return '当前筛选下没有题目'
+})
+
+const filteredMasteredIds = computed(() => {
+  const kw = kwNorm.value
+  if (!kw) return masteredIds.value
+  return masteredIds.value.filter(id => {
+    const q = allQuestions.value.find(q => q.id === id)
+    return q && String(q.stem || '').toLowerCase().includes(kw)
+  })
 })
 
 // 掌握率
@@ -293,6 +315,8 @@ async function loadData() {
 // ── 聚合态（无 :bankId）───────────────────────────────────────────────
 const globalTotal = computed(() => groups.value.reduce((n, g) => n + g.count, 0))
 const globalMasteredTotal = computed(() => masteredGroups.value.reduce((n, g) => n + g.count, 0))
+const shownGroups = computed(() => filterBankGroups(groups.value, kwNorm.value))
+const shownMasteredGroups = computed(() => filterBankGroups(masteredGroups.value, kwNorm.value))
 
 async function loadGlobal() {
   try {
@@ -529,6 +553,8 @@ function getQuestionPreview(id: number): string {
 .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--color-border); }
 .tabs button { background: none; border: none; padding: 8px 16px; cursor: pointer; color: var(--color-text-secondary); border-bottom: 2px solid transparent; }
 .tabs button.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+.list-search { margin: 10px 0 14px; }
+.list-search input { width: 100%; max-width: 360px; padding: 7px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-text); font-size: 14px; box-sizing: border-box; }
 
 /* 错题分类筛选 */
 .wrong-filter { margin-bottom: 20px; }

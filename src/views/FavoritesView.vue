@@ -2,12 +2,16 @@
   <div class="favorites">
     <h2>收藏夹（{{ isGlobal ? globalTotal : favoriteIds.length }} 题）<template v-if="isGlobal"> · 全部题库</template></h2>
 
+    <div class="list-search">
+      <input v-model="searchKw" type="text" placeholder="搜索题干关键词" />
+    </div>
+
     <!-- 聚合态（无 :bankId）：按库分组；跨库连续重练这轮不做，组头给单库入口 -->
     <template v-if="isGlobal">
-      <div v-if="!favGroups.length" class="empty">
-        暂无收藏题目。在练习时点击"☆ 收藏"按钮即可加入收藏夹。
+      <div v-if="!shownFavGroups.length" class="empty">
+        {{ kwNorm ? '没有匹配的题目' : '暂无收藏题目。在练习时点击"☆ 收藏"按钮即可加入收藏夹。' }}
       </div>
-      <section v-for="g in favGroups" :key="String(g.key)" class="bank-group">
+      <section v-for="g in shownFavGroups" :key="String(g.key)" class="bank-group">
         <h3 class="group-head">
           <span class="group-name">{{ g.name }}<span class="group-count">· {{ g.count }}</span></span>
           <router-link class="group-link" :to="`/favorites/${encodeURIComponent(String(g.key))}`">只看这个库</router-link>
@@ -33,8 +37,9 @@
       <div v-if="!favoriteIds.length" class="empty">
         暂无收藏题目。在练习时点击"☆ 收藏"按钮即可加入收藏夹。
       </div>
-      <div v-for="(q, i) in favQuestions" :key="q.id" class="fav-item">
-        <div class="fav-main" @click="startFrom(i)">
+      <div v-if="favoriteIds.length && !shownFavQuestions.length" class="empty">没有匹配的题目</div>
+      <div v-for="(q, i) in shownFavQuestions" :key="q.id" class="fav-item">
+        <div class="fav-main" @click="startFrom(favoriteIds.indexOf(q.id))">
           <span class="fav-idx">{{ i + 1 }}.</span>
           <span class="type-tag">{{ typeLabel(q) }}</span>
           <span class="fav-stem">{{ truncate(q.stem, 60) }}</span>
@@ -67,7 +72,7 @@ import { api, Question, resolveBankId } from '../utils/api'
 import { toastError } from '../utils/toast'
 import { classifyQuestionType } from '../lib/exam'
 import QuestionCard from '../components/QuestionCard.vue'
-import { groupRecords, loadQuestionsByBank, type BankGroup } from '../lib/records-aggregate'
+import { groupRecords, loadQuestionsByBank, filterBankGroups, type BankGroup } from '../lib/records-aggregate'
 
 const route = useRoute()
 // 2026-09-27 订阅模式：同 WrongView —— 数字=本地库，否则=公共题库 bankRef。
@@ -82,6 +87,9 @@ const allQuestions = ref<Question[]>([])
 const favoriteIds = ref<number[]>([])
 const favGroups = ref<BankGroup[]>([])
 const globalTotal = computed(() => favGroups.value.reduce((n, g) => n + g.count, 0))
+const searchKw = ref('')
+const kwNorm = computed(() => searchKw.value.trim().toLowerCase())
+const shownFavGroups = computed(() => filterBankGroups(favGroups.value, kwNorm.value))
 const practicing = ref(false)
 const queue = ref<number[]>([])
 const idx = ref(0)
@@ -91,6 +99,12 @@ const current = ref<Question | null>(null)
 const favQuestions = computed(() => {
   const map = new Map(allQuestions.value.map(q => [q.id, q]))
   return favoriteIds.value.map(id => map.get(id)).filter((q): q is Question => !!q)
+})
+
+const shownFavQuestions = computed(() => {
+  const kw = kwNorm.value
+  if (!kw) return favQuestions.value
+  return favQuestions.value.filter(q => String(q.stem || '').toLowerCase().includes(kw))
 })
 
 onMounted(async () => {
@@ -234,6 +248,8 @@ async function clearAll() {
 .group-link { font-size: 12px; color: var(--color-primary, #42b883); text-decoration: none; white-space: nowrap; }
 .group-link:hover { text-decoration: underline; }
 .toolbar { margin-bottom: 16px; }
+.list-search { margin: 10px 0 14px; }
+.list-search input { width: 100%; max-width: 360px; padding: 7px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-text); font-size: 14px; box-sizing: border-box; }
 .empty { text-align: center; padding: 48px; color: var(--color-text-tertiary); }
 button { padding: 8px 16px; border: 1px solid var(--color-border); border-radius: 6px; cursor: pointer; margin-right: 8px; background: var(--color-card); }
 button:hover { background: var(--color-border-light); }

@@ -159,3 +159,13 @@ export async function loadQuestionsByBank (
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, worker))
   return out
 }
+
+/** 搜索过滤（2027-01-01）：按 preview 关键词（大小写不敏感）过滤各组 items；空组丢弃；count 跟着变；不改入参 */
+export function filterBankGroups (groups: BankGroup[], kw: string): BankGroup[] {
+  const k = String(kw || '').trim().toLowerCase()
+  if (!k) return [...groups]
+  return groups.map(g => {
+    const items = g.items.filter(it => String(it.preview || '').toLowerCase().includes(k))
+    return { ...g, items, count: items.length }
+  }).filter(g => g.items.length > 0)
+}
