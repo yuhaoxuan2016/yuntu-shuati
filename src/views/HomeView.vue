@@ -4,7 +4,7 @@
       <div>
         <h2>我的题库</h2>
         <div class="header-sub">
-          共 <b>{{ bankStore.banks.length }}</b> 个题库 ·
+          共 <b>{{ totalBankCount }}</b> 个题库 ·
           <b>{{ totalQuestions }}</b> 道题 ·
           已掌握 <b>{{ totalMastered }}</b> 道
         </div>
@@ -505,11 +505,12 @@ async function loadSubs () {
 loadSubs()
 
 // 跨库聚合入口上的计数（本地 IndexedDB 整表读，量级小；失败就只显示按钮不显示数字）
-const recordCounts = ref({ wrong: 0, fav: 0 })
+// 2027-01-01：补 mastered（全量已掌握记录数）——首页头部「已掌握」改用这个数，不再累加本地各库 stats
+const recordCounts = ref({ wrong: 0, fav: 0, mastered: 0 })
 async function loadRecordCounts () {
   try {
-    const [w, f] = await Promise.all([api.listAllWrongRecords(), api.listAllFavorites()])
-    recordCounts.value = { wrong: (w || []).length, fav: (f || []).length }
+    const [w, f, m] = await Promise.all([api.listAllWrongRecords(), api.listAllFavorites(), api.listAllMasteredRecords()])
+    recordCounts.value = { wrong: (w || []).length, fav: (f || []).length, mastered: (m || []).length }
   } catch { /* 计数拿不到不影响首页 */ }
 }
 loadRecordCounts()
@@ -720,13 +721,19 @@ const memoryPhaseLabel = computed(() => {
   return '常规'
 })
 
-const totalQuestions = computed(() => bankStore.banks.reduce((s, b) => s + b.question_count, 0))
-// 已掌握 = 错题本里标记「已掌握」的真实数量（2026-08-15 修复：此前用已练习数近似）
-const totalMastered = computed(() => {
-  let m = 0
-  for (const s of bankStatsMap.value.values()) m += s.mastered || 0
-  return m
+// 2027-01-01（方案 A）：头部计数按「全部能练的」口径——本地题库 + 订阅的公共题库（同名去重，防同一库算两次）
+// 注意：只在 computed getter 里读 subscribedBanks（惰性求值）；不要为此加 watch（注册即求值，会 TDZ 白屏）
+const subscribedExtraBanks = computed(() => {
+  const localNames = new Set(bankStore.banks.map(b => String(b.name || '')))
+  return subscribedBanks.value.filter((b: any) => !localNames.has(String(b.name || '')))
 })
+const totalBankCount = computed(() => bankStore.banks.length + subscribedExtraBanks.value.length)
+const totalQuestions = computed(() =>
+  bankStore.banks.reduce((s, b) => s + (Number(b.question_count) || 0), 0) +
+  subscribedExtraBanks.value.reduce((s: number, b: any) => s + (Number(b.question_count) || 0), 0)
+)
+// 2027-01-01：已掌握改为全量已掌握记录数（订阅库的掌握记录不进 bankStatsMap，旧口径对订阅用户恒 0）
+const totalMastered = computed(() => recordCounts.value.mastered)
 
 function toggleMenu(id: number) {
   openMenuId.value = openMenuId.value === id ? null : id
