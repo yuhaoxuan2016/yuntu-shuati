@@ -67,8 +67,11 @@
     </div>
 
     <!-- 填空/问答 -->
+    <!-- 2027-01-02（rabbit）：练习时按「背题式」处理——不要求作答，默认不显示答案，点「显示答案」展开，不判分；
+         考试模式仍留有输入框（考试要作答），只读回顾照旧。 -->
     <div v-else class="blank">
-      <textarea v-model="blankAnswer" :disabled="submitted || readOnly" placeholder="输入你的答案"></textarea>
+      <textarea v-if="!isReciteSubjective" v-model="blankAnswer" :disabled="submitted || readOnly" placeholder="输入你的答案"></textarea>
+      <p v-else-if="!revealed" class="recite-tip">本题为填空/问答，背题模式：先自己回忆，点下方「显示答案」核对（不判分）</p>
     </div>
 
     <div class="actions">
@@ -77,27 +80,29 @@
       <!-- P2-14：readOnly（复盘）下隐藏「确认答案」，避免只读卡片被"作答"并 emit('answered') -->
       <!-- P2-15：判断题直接点 √/× 即判分（answerJudge），不需要「确认答案」；旧实现该按钮对判断题
            可见，未选就点会把卡片锁死为「✗ 回答错误」且从不 emit('answered')（见 submit 里的防御性判断） -->
-      <button v-if="!submitted && !deferSubmit && !readOnly && !isJudgeQuestion()" class="act-btn primary" @click="submit">确认答案</button>
+      <button v-if="isReciteSubjective && !revealed && !readOnly" class="act-btn primary" @click="revealAnswer">显示答案</button>
+      <button v-if="!submitted && !deferSubmit && !readOnly && !isJudgeQuestion() && !isReciteSubjective" class="act-btn primary" @click="submit">确认答案</button>
       <button v-if="!submitted && deferSubmit" class="act-btn primary" @click="manualNext">下一题 →</button>
-      <button v-if="submitted && (!isSelfEval || selfEvalDone) && !readOnly" class="act-btn primary" @click="manualNext">下一题 →</button>
+      <button v-if="(submitted && (!isSelfEval || selfEvalDone) || (isReciteSubjective && revealed)) && !readOnly" class="act-btn primary" @click="manualNext">下一题 →</button>
       <!-- 2026-09-15 修复(P1-30 复审 MF-5)：这两个自评按钮此前缺 `!selfEvalDone` 锁，
            点过一次后仍然可点 ⇒ 同一题重复 emit('answered') ⇒ 复习页把一题计成两题
            （面板能打印「共复习 1 题 · 正确 2 题」），且 recordPractice/updateMemory 副作用走两遍。
            判据与上面「下一题」按钮的 `selfEvalDone` 保持一致。 -->
-      <button v-if="submitted && !selfEvalDone && !isChoice && !isJudgeQuestion() && !readOnly" class="act-btn success" @click="selfEval(true)">✓ 答对</button>
-      <button v-if="submitted && !selfEvalDone && !isChoice && !isJudgeQuestion() && !readOnly" class="act-btn danger" @click="selfEval(false)">✗ 答错</button>
+      <button v-if="submitted && !selfEvalDone && !isChoice && !isJudgeQuestion() && !isReciteSubjective && !readOnly" class="act-btn success" @click="selfEval(true)">✓ 答对</button>
+      <button v-if="submitted && !selfEvalDone && !isChoice && !isJudgeQuestion() && !isReciteSubjective && !readOnly" class="act-btn danger" @click="selfEval(false)">✗ 答错</button>
     </div>
 
     <QuestionEditDialog :visible="showEdit" :question="question" @close="showEdit = false" @saved="onQuestionSaved" />
 
-    <div class="hint" v-if="!submitted">快捷键：{{ keyHint }}</div>
+    <div class="hint" v-if="!submitted && !revealed">快捷键：{{ keyHint }}</div>
 
-    <div v-if="submitted" class="feedback" :class="{ correct: isCorrect, exam: examMode }">
+    <div v-if="submitted || revealed" class="feedback" :class="{ correct: submitted && isCorrect, exam: examMode }">
       <template v-if="examMode">
         <p>✓ 已作答（考试模式不立即显示对错）</p>
       </template>
       <template v-else>
-        <p v-if="isSelfEval && !selfEvalDone">请对照参考答案自评</p>
+        <p v-if="isReciteSubjective && revealed && !submitted">已显示答案 · 背题模式不判分</p>
+        <p v-else-if="isSelfEval && !selfEvalDone">请对照参考答案自评</p>
         <p v-else-if="!question.answer && isJudgeQuestion()">⚠ 参考答案缺失，无法判定对错</p>
         <p v-else>{{ isCorrect ? '✓ 回答正确' : '✗ 回答错误' }}</p>
         <p>正确答案：{{ displayAnswer }}</p>
@@ -225,6 +230,8 @@ export interface QuestionState {
   selfEvalDone: boolean
   judgeSelected: boolean | null
   elapsedSecs: number | null
+  // 2027-01-02：填空/问答「背题式」——已点「显示答案」展开（不判分，与 submitted 分开记）
+  revealed?: boolean
 }
 
 const props = defineProps<{
@@ -314,6 +321,8 @@ const submitted = ref(saved?.submitted ?? false)
 const isCorrect = ref(saved?.isCorrect ?? false)
 const selfEvalDone = ref(saved?.selfEvalDone ?? false)
 const judgeSelected = ref<boolean | null>(saved?.judgeSelected ?? null)
+// 2027-01-02：填空/问答「背题式」是否已展开答案（独立于 submitted：不判分、不计对错）
+const revealed = ref(saved?.revealed ?? false)
 
 // 单题计时（spec §5.2）
 // 2026-10-05：只累计**页面可见**的时间——切标签页/切后台即冻结，回来续算。
@@ -367,8 +376,8 @@ function formatTime(secs: number): string {
 }
 
 onMounted(() => {
-  // 已提交的题不重启计时
-  if (!submitted.value) startTimer()
+  // 已提交 / 已展开答案（背题式）的题不重启计时
+  if (!submitted.value && !revealed.value) startTimer()
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onBeforeUnmount(() => {
@@ -427,6 +436,9 @@ function judgeTruthValue(ans: string | null | undefined): boolean | null {
 // 判断题（内容识别）不算选择题，走 √× 渲染分支
 const isChoice = computed(() => !isJudgeQuestion() && ['single', 'multi'].includes(props.question.type))
 const isSelfEval = computed(() => !isChoice.value && !isJudgeQuestion())
+// 2027-01-02（rabbit）：填空/问答在练习里按「背题式」——不要求作答，默认不显示答案，点「显示答案」展开，不判分。
+// 考试（examMode，要作答）与只读回顾（readOnly）不走这套。
+const isReciteSubjective = computed(() => isSelfEval.value && !props.examMode && !props.readOnly)
 const typeLabel = computed(() => {
   if (isJudgeQuestion()) return '判断'
   return ({ single: '单选', multi: '多选', judge: '判断', blank: '填空', qa: '问答' }[props.question.type] || props.question.type)
@@ -467,6 +479,7 @@ const keyHint = computed(() => {
   }
   if (isChoice.value) return '1-4 选选项，Enter 确认，← → 翻页' + suffix
   if (isJudgeQuestion()) return '1 正确 / 2 错误，← → 翻页' + suffix
+  if (isReciteSubjective.value) return '点「显示答案」核对（背题模式，不判分），← → 翻页' + suffix
   return '输入答案后 Enter 确认，← → 翻页' + suffix
 })
 
@@ -480,11 +493,12 @@ function emitState() {
     selfEvalDone: selfEvalDone.value,
     judgeSelected: judgeSelected.value,
     elapsedSecs: elapsedSecs.value,
+    revealed: revealed.value,
   })
 }
 
 // 监听状态变化，及时同步给父组件保存
-watch([selected, blankAnswer, submitted, isCorrect, selfEvalDone, judgeSelected, elapsedSecs], emitState, { deep: true })
+watch([selected, blankAnswer, submitted, isCorrect, selfEvalDone, judgeSelected, elapsedSecs, revealed], emitState, { deep: true })
 
 function letter(i: number) { return String.fromCharCode(65 + i) }
 function toggle(i: number) {
@@ -617,6 +631,12 @@ function selfEval(correct: boolean) {
   emit('answered', { correct, answer: blankAnswer.value, duration_ms: getDurationMs() })
   maybeAutoNext()
 }
+// 2027-01-02（rabbit）：填空/问答「背题式」——默认不显示答案，点「显示答案」完全展开；不判分、不 emit answered。
+function revealAnswer() {
+  if (revealed.value) return
+  revealed.value = true
+  stopTimer()
+}
 // 自动下一题定时器（手动翻页时取消，避免跳两题）
 let autoNextTimer: number | null = null
 function maybeAutoNext() {
@@ -651,7 +671,7 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
   // 已提交时：← → 翻页，Enter 下一题，F 收藏
-  if (submitted.value && (!isSelfEval.value || selfEvalDone.value)) {
+  if ((submitted.value && (!isSelfEval.value || selfEvalDone.value)) || (isReciteSubjective.value && revealed.value)) {
     if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       manualNext()
@@ -773,6 +793,7 @@ async function analyze() {
 .feedback { margin-top: 16px; padding: 12px; border-radius: var(--radius-md); background: var(--color-danger-light); }
 .feedback.correct { background: var(--color-success-light); }
 .feedback.exam { background: var(--color-info-light); color: var(--color-info); }
+.recite-tip { margin: 0; font-size: 13px; color: var(--color-text-tertiary); line-height: 1.6; }
 .analysis { margin-top: 8px; color: var(--color-text-secondary); }
 textarea { width: 100%; min-height: 80px; padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-text); }
 .ai-analysis {

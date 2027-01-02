@@ -1387,7 +1387,8 @@ function onStateChange(state: QuestionState) {
     prev.submitted === state.submitted &&
     prev.isCorrect === state.isCorrect &&
     prev.selfEvalDone === state.selfEvalDone &&
-    prev.judgeSelected === state.judgeSelected
+    prev.judgeSelected === state.judgeSelected &&
+    prev.revealed === state.revealed
   if (!onlyTick) scheduleSave()
 }
 
@@ -1426,6 +1427,9 @@ function getDotClass(_listIndex: number, qid: number): string {
     if (state.isCorrect === true) classes.push('correct')
     else if (state.isCorrect === false) classes.push('wrong')
     else classes.push('submitted')
+  } else if (state?.revealed) {
+    // 2027-01-02：填空/问答「背题式」已点开答案（不判分）→ 用灰色已看过态，不算对错
+    classes.push('submitted')
   }
   if (favoriteIds.value.has(qid)) classes.push('fav')
   return classes.join(' ')
