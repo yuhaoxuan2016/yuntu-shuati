@@ -364,7 +364,18 @@ export const api = {
     await idb.removeMastered(bankId, questionId)
     scheduleCloudPush()
   },
-  async bankStats(bankId: number | string): Promise<{ total: number; practiced: number; correct: number; mastered: number }> { return idb.bankStats(bankId) },
+  async bankStats(bankId: number | string): Promise<{ total: number; practiced: number; correct: number; mastered: number }> {
+    const base = await idb.bankStats(bankId)
+    // 2027-01-02：订阅/公共库（字符串 bankRef）的题目只在云端、不落本地 questions 表 ⇒ idb 侧 listQuestions 恒 0，
+    // 总题数/未练习/进度/学习建议全错（rabbit 截图：总题数 0、已练习 947、已完成 947/0 题）。
+    // 练习数/答对数/已掌握仍读本地记录（bank_id 存的就是 bankRef）；总题数改走云端题库元信息。
+    if (typeof bankId === 'string') {
+      const { fetchPublicBankQuestionCount } = await import('../lib/exam')
+      const total = await fetchPublicBankQuestionCount(bankId)
+      return { ...base, total }
+    }
+    return base
+  },
   // === 设置 ===
   async getSetting(key: string): Promise<string | null> { return idb.getSetting(key) },
   async setSetting(key: string, value: string): Promise<void> {

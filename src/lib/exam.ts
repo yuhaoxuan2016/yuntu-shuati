@@ -1133,6 +1133,27 @@ export async function listPublicBankQuestions(bankId: string | number): Promise<
     return []
   }
 }
+
+/**
+ * 2027-01-02：订阅/公共题库的「总题数」——题目只在云端（本地 questions 表没有订阅库的行），
+ * 统计页的总题数/未练习/进度/学习建议不能读本地。优先用题库元信息 question_count；
+ * 缺失/为 0 时退回 count 查询（与 listPublicBankQuestions 同口径，但不拉题目本体）。
+ */
+export async function fetchPublicBankQuestionCount(bankId: string | number): Promise<number> {
+  const bankRef = String(bankId || '')
+  if (!bankRef) return 0
+  if (!(await ensureCloud()) || !isCloud()) return 0
+  try {
+    const meta = await fetchPublicBankMeta(bankRef)
+    if (meta && typeof meta.question_count === 'number' && meta.question_count > 0) return meta.question_count
+    const cnt = await withTimeout<any>(cloudDb.collection('questions')
+      .where({ visibility: 'public', bank_ref: bankRef })
+      .count(), 15000, '统计题目数')
+    return Number(cnt?.total) || 0
+  } catch {
+    return 0
+  }
+}
 export async function updateExamStatus(id: string, status: Exam['status']): Promise<void> {
   if (await ensureCloud() && isCloud()) {
     // T18-2a（2026-09-16）：`doc(id).update()` 改 `where({_id, _openid})`——属主规则下
