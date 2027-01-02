@@ -96,7 +96,7 @@
 
     <div class="hint" v-if="!submitted && !revealed">快捷键：{{ keyHint }}</div>
 
-    <div v-if="submitted || revealed" class="feedback" :class="{ correct: submitted && isCorrect, exam: examMode }">
+    <div v-if="submitted || revealed" class="feedback" :class="{ correct: submitted && isCorrect, exam: examMode, recite: isReciteSubjective && revealed && !submitted }">
       <template v-if="examMode">
         <p>✓ 已作答（考试模式不立即显示对错）</p>
       </template>
@@ -790,9 +790,11 @@ async function analyze() {
 .act-btn.danger { background: var(--color-danger-strong); color: #fff; border-color: var(--color-danger-strong); }
 .act-btn.danger:hover { background: var(--color-danger-deep); }
 .hint { margin-top: 8px; font-size: 12px; color: var(--color-text-tertiary); }
-.feedback { margin-top: 16px; padding: 12px; border-radius: var(--radius-md); background: var(--color-danger-light); }
+.feedback { margin-top: 16px; padding: 12px; border-radius: var(--radius-md); background: var(--color-danger-light); white-space: pre-wrap; }
 .feedback.correct { background: var(--color-success-light); }
 .feedback.exam { background: var(--color-info-light); color: var(--color-info); }
+/* 2027-01-02：填空/问答「背题式」展开态——中性信息底（不是答错的红底） */
+.feedback.recite { background: var(--color-info-light); }
 .recite-tip { margin: 0; font-size: 13px; color: var(--color-text-tertiary); line-height: 1.6; }
 .analysis { margin-top: 8px; color: var(--color-text-secondary); }
 textarea { width: 100%; min-height: 80px; padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-text); }
