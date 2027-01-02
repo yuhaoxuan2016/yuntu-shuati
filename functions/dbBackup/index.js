@@ -62,6 +62,7 @@ const HOT_COLLECTIONS = [
   'favorites',
   'mastered_questions',
   'review_records',
+  'announcements',    // 2027-01-02 新增集合：首页公告（小集合，随热集合每轮备份）
 ]
 // 2026-10-20（P1-25）：`bind_codes`（长期身份码明文）与 `admin_auth`（口令哈希）**不进备份**——
 //   备份会落云存储 30 天并推送服务器 90 天，任何一处泄露都等于可离线爆破/接管。

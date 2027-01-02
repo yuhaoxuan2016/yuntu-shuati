@@ -54,6 +54,12 @@
       👁 累计访问 <b>{{ visitStats.total }}</b> 次 · 今日 <b>{{ visitStats.today }}</b> 次
     </div>
 
+    <!-- 2027-01-02：首页公告栏（云读 announcements/main；有公告才显示） -->
+    <div v-if="announcement" class="notice-card">
+      <div class="notice-head">📢 公告</div>
+      <div class="notice-content">{{ announcement }}</div>
+    </div>
+
     <!-- 每日一诗 -->
     <div v-if="dailyPoem" class="poem-card">
       <div class="poem-head">📜 每日一诗 · {{ todayText }}</div>
@@ -349,7 +355,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useBankStore } from '../stores/bank'
 import { api, toLocalDateStr, addDays } from '../utils/api'
-import { listPublicBanks, listExams, listPublicBankQuestions, classifyQuestionType, judgeAnswerBool, type Exam } from '../lib/exam'
+import { listPublicBanks, listExams, listPublicBankQuestions, classifyQuestionType, judgeAnswerBool, fetchAnnouncement, type Exam } from '../lib/exam'
 import { toastSuccess, toastError, toastInfo } from '../utils/toast'
 import { recordVisit, getVisitStats } from '../lib/visit'
 import { poemOfTheDay, todayLabel, type Poem } from '../lib/poems'
@@ -580,6 +586,7 @@ async function refreshAfterSync() {
       loadMemoryReviewStats(),
       loadSubs(),
       loadRecordCounts(),
+      loadAnnouncement(),
       bankStore.load().then(() => loadBankStatsAndTip()),
     ])
     await loadTodayAndLast()
@@ -703,6 +710,11 @@ const updateProgress = ref<{ done: number; total: number } | null>(null)
 const visitStats = ref<{ total: number; today: number } | null>(null)
 const dailyPoem = ref<Poem | null>(null)
 const todayText = ref('')
+// 2027-01-02：首页公告栏（云端 announcements / main；无公告或拉取失败 → 不显示，不阻断首页）
+const announcement = ref('')
+async function loadAnnouncement () {
+  try { announcement.value = await fetchAnnouncement() } catch { announcement.value = '' }
+}
 const studyPlan = ref<any>(null)
 const todayCompleted = ref(0)
 const todayProgress = ref(0)
@@ -928,6 +940,7 @@ onMounted(async () => {
     loadPublicData(),
     loadStudyPlan(),
     loadMemoryReviewStats(),
+    loadAnnouncement(),
     bankStore.load().then(async () => {
       // 2026-09-28：新手指引——新用户（无标记 + 没题库 + 没配云同步）首开弹一次
       if (!localStorage.getItem('shuati-tour-done-v1') && bankStore.banks.length === 0 && !cloudConfigured()) {
@@ -1315,6 +1328,10 @@ onBeforeUnmount(() => {
 .local-tip-x:hover { background: var(--color-border-light, #f5f6f8); }
 
 /* 每日一诗卡 */
+/* 公告栏（2027-01-02） */
+.notice-card { margin-bottom: 16px; padding: 14px 16px; background: var(--color-surface); border: 1px solid var(--color-border, #eee); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); }
+.notice-head { font-weight: 600; margin-bottom: 6px; color: var(--color-text); }
+.notice-content { white-space: pre-wrap; line-height: 1.7; color: var(--color-text); }
 .poem-card { margin-bottom: 16px; padding: 14px 16px; background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface) 100%); border: 1px solid var(--color-border, #eee); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); }
 .poem-head { font-size: 12px; color: var(--color-primary); font-weight: 600; margin-bottom: 8px; letter-spacing: 0.5px; }
 .poem-content { font-size: 15px; line-height: 1.8; color: var(--color-text); white-space: pre-line; letter-spacing: 0.5px; }

@@ -910,6 +910,23 @@ export async function listPublicBanks(): Promise<any[]> {
   return []
 }
 
+// 2027-01-02：首页公告（集合 announcements / 文档 main；公开只读）。失败或无公告返回 ''（不抛）。
+export async function fetchAnnouncement (): Promise<string> {
+  try {
+    if (!(await ensureCloud()) || !isCloud()) return ''
+    const res = await withTimeout<any>(cloudDb.collection('announcements')
+      .where({ _id: 'main' })
+      .limit(1)
+      .get(), 8000, '读取公告')
+    const rows: any[] = Array.isArray(res && res.data) ? res.data : []
+    const d = rows[0]
+    if (!d || d.active === false) return ''
+    return String(d.text || '')
+  } catch {
+    return ''
+  }
+}
+
 // 读取云端公共题库的题目（用于抽题出卷；按题库云端 _id / bank_ref 关联）
 // 注意：云端题目可能超过 500 道（如合集 2951 题），必须分页拉全量，不能 limit(500) 截断
 // 公共题字段裁剪（加载优化档1，2026-09-23）：实测整库原始 624KB，前端实际只用其中 386KB，
