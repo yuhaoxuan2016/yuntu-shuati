@@ -56,8 +56,8 @@
 
     <!-- 2027-01-02：首页公告栏（云读 announcements/main；有公告才显示） -->
     <div v-if="announcement" class="notice-card">
-      <div class="notice-head">📢 公告</div>
-      <div class="notice-content">{{ announcement }}</div>
+      <div class="notice-head">📢 公告<span v-if="announcementDate" class="notice-date"> · {{ announcementDate }}</span></div>
+      <div class="notice-content">{{ announcement.text }}</div>
     </div>
 
     <!-- 每日一诗 -->
@@ -711,10 +711,18 @@ const visitStats = ref<{ total: number; today: number } | null>(null)
 const dailyPoem = ref<Poem | null>(null)
 const todayText = ref('')
 // 2027-01-02：首页公告栏（云端 announcements / main；无公告或拉取失败 → 不显示，不阻断首页）
-const announcement = ref('')
+const announcement = ref<{ text: string; updatedAt: number } | null>(null)
 async function loadAnnouncement () {
-  try { announcement.value = await fetchAnnouncement() } catch { announcement.value = '' }
+  try { announcement.value = await fetchAnnouncement() } catch { announcement.value = null }
 }
+// 2027-01-02：公告日期（updatedAt 的本地日期，YYYY-MM-DD）
+const announcementDate = computed(() => {
+  const t = announcement.value?.updatedAt || 0
+  if (!t) return ''
+  const d = new Date(t)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+})
 const studyPlan = ref<any>(null)
 const todayCompleted = ref(0)
 const todayProgress = ref(0)
@@ -1331,6 +1339,7 @@ onBeforeUnmount(() => {
 /* 公告栏（2027-01-02） */
 .notice-card { margin-bottom: 16px; padding: 14px 16px; background: var(--color-surface); border: 1px solid var(--color-border, #eee); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); }
 .notice-head { font-weight: 600; margin-bottom: 6px; color: var(--color-text); }
+.notice-date { font-weight: 400; font-size: 12px; color: var(--color-text-secondary, #888); }
 .notice-content { white-space: pre-wrap; line-height: 1.7; color: var(--color-text); }
 .poem-card { margin-bottom: 16px; padding: 14px 16px; background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-surface) 100%); border: 1px solid var(--color-border, #eee); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); }
 .poem-head { font-size: 12px; color: var(--color-primary); font-weight: 600; margin-bottom: 8px; letter-spacing: 0.5px; }

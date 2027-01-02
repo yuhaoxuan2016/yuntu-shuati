@@ -910,20 +910,23 @@ export async function listPublicBanks(): Promise<any[]> {
   return []
 }
 
-// 2027-01-02：首页公告（集合 announcements / 文档 main；公开只读）。失败或无公告返回 ''（不抛）。
-export async function fetchAnnouncement (): Promise<string> {
+export interface AnnouncementInfo { text: string; updatedAt: number }
+// 2027-01-02：首页公告（集合 announcements / 文档 main；公开只读）。失败或无公告返回 null（不抛）。
+export async function fetchAnnouncement (): Promise<AnnouncementInfo | null> {
   try {
-    if (!(await ensureCloud()) || !isCloud()) return ''
+    if (!(await ensureCloud()) || !isCloud()) return null
     const res = await withTimeout<any>(cloudDb.collection('announcements')
       .where({ _id: 'main' })
       .limit(1)
       .get(), 8000, '读取公告')
     const rows: any[] = Array.isArray(res && res.data) ? res.data : []
     const d = rows[0]
-    if (!d || d.active === false) return ''
-    return String(d.text || '')
+    if (!d || d.active === false) return null
+    const text = String(d.text || '')
+    if (!text) return null
+    return { text, updatedAt: Number(d.updatedAt) || 0 }
   } catch {
-    return ''
+    return null
   }
 }
 
