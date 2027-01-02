@@ -367,7 +367,7 @@ import { formatDuration, hasDuration } from '../lib/duration'
 import { shouldWarnOnEnter } from '../lib/sync-notice'
 
 interface LastPractice {
-  bank_id: number
+  bank_id: number | string
   bank_name: string
   position: number
   total: number
@@ -432,7 +432,7 @@ const newName = ref('')
 const newDesc = ref('')
 const newCreator = ref('')
 const newVisibility = ref<'public' | 'private' | 'pending'>('private')
-const lastPractice = ref<LastPractice | null>(null)
+const lastPracticeRaw = ref<LastPractice | null>(null)
 const openMenuId = ref<number | null>(null)
 const bankStatsMap = ref<Map<number, Stats>>(new Map())
 const todayStats = ref<TodayStats>({ total: 0, correct: 0, accuracy: 0 })
@@ -515,9 +515,16 @@ loadSubs()
 // 跨库聚合入口上的计数（本地 IndexedDB 整表读，量级小；失败就只显示按钮不显示数字）
 // 2027-01-01：补 mastered（全量已掌握记录数）——首页头部「已掌握」改用这个数，不再累加本地各库 stats
 const recordCounts = ref({ wrong: 0, fav: 0, mastered: 0 })
+const masteredByBank = ref<Map<string, number>>(new Map())
 async function loadRecordCounts () {
   try {
     const [w, f, m] = await Promise.all([api.listAllWrongRecords(), api.listAllFavorites(), api.listAllMasteredRecords()])
+    const mb = new Map<string, number>()
+    for (const r of (m || [])) {
+      const k = String((r as any)?.bank_id ?? '')
+      if (k) mb.set(k, (mb.get(k) || 0) + 1)
+    }
+    masteredByBank.value = mb
     recordCounts.value = { wrong: (w || []).length, fav: (f || []).length, mastered: (m || []).length }
   } catch { /* 计数拿不到不影响首页 */ }
 }
@@ -699,7 +706,7 @@ async function onToggleSub (b: any) {
     const nowOn = await api.toggleSubscription(bankRef)
     await loadSubs()
     if (nowOn) toastSuccess(`已订阅「${b.name}」：练习会记录错题与统计`)
-    else toastSuccess(`已取消订阅「${b.name}」：练习将不再留痕`)
+    else toastSuccess(`已取消订阅「${b.name}」：已有错题与进度会保留，之后练习不再记录`)
   } catch (e: any) {
     toastError('订阅操作失败：' + (e?.message || String(e)))
   }
@@ -754,8 +761,22 @@ const totalQuestions = computed(() =>
   bankStore.banks.reduce((s, b) => s + (Number(b.question_count) || 0), 0) +
   subscribedExtraBanks.value.reduce((s: number, b: any) => s + (Number(b.question_count) || 0), 0)
 )
+// 2027-01-02：继续刷题对订阅库可见——PracticeView 给订阅库写的 last_practice.bank_id 是字符串 bankRef；
+// 旧判据只认 number + 本地库存在 ⇒ 订阅库的续练卡永远不显示。现：数字看本地库、字符串看是否在订阅名单。
+const lastPractice = computed<LastPractice | null>(() => {
+  const p = lastPracticeRaw.value
+  if (!p) return null
+  if (typeof p.bank_id === 'number') return bankStore.banks.some(b => b.id === p.bank_id) ? p : null
+  return subs.value.includes(String(p.bank_id)) ? p : null
+})
 // 2027-01-01：已掌握改为全量已掌握记录数（订阅库的掌握记录不进 bankStatsMap，旧口径对订阅用户恒 0）
-const totalMastered = computed(() => recordCounts.value.mastered)
+// 2027-01-02：头部「已掌握」与「我的题库」（本地+订阅）同口径——取消订阅的库不再计入（记录保留、聚合错题本仍可见）
+const totalMastered = computed(() => {
+  const usable = new Set<string>([...bankStore.banks.map(b => String(b.id)), ...subs.value.map(String)])
+  let n = 0
+  for (const [k, c] of masteredByBank.value) if (usable.has(k)) n += c
+  return n
+})
 
 function toggleMenu(id: number) {
   openMenuId.value = openMenuId.value === id ? null : id
@@ -831,7 +852,13 @@ async function loadMemoryReviewStats() {
   try {
     const { idb } = await import('../lib/db')
     const { getMemoryStrength, strengthLevel, calculateDailyReviewCap, calculateDaysToExam, toReviewTs } = await import('../lib/spaced-repetition')
-    const allQ = await idb.listAll('questions')
+    const allQ: any[] = (await idb.listAll('questions')) as any[]
+    // 2027-01-02：订阅库题目只在云端（本地 questions 表没有行）⇒ 待复习数/健康度也要把订阅题算上
+    try {
+      for (const ref of await api.listSubscriptions()) {
+        try { allQ.push(...(await api.listQuestions(ref))) } catch { /* 单库失败跳过 */ }
+      }
+    } catch { /* 订阅名单读不到：照旧只统计本地题 */ }
     const allRev = await idb.listAll('review_records')
     // 每题取最新记录
     const revMap = new Map<number, any>()
@@ -852,7 +879,10 @@ async function loadMemoryReviewStats() {
     // 今日到期数（全量）+ 健康度（有记录题目的平均权重分）
     const todayEnd = new Date(); todayEnd.setHours(23, 59, 59, 999)
     let allDue = 0, score = 0, tracked = 0
+    const seenQ = new Set<number>()
     for (const q of allQ) {
+      if (seenQ.has(q.id)) continue
+      seenQ.add(q.id)
       const r = revMap.get(q.id)
       if (!r) continue
       tracked++
@@ -931,8 +961,8 @@ async function loadTodayAndLast() {
     const raw = await api.getSetting('last_practice')
     if (raw) {
       const parsed = JSON.parse(raw) as LastPractice
-      if (parsed && typeof parsed.bank_id === 'number' && bankStore.banks.some(b => b.id === parsed.bank_id)) {
-        lastPractice.value = parsed
+      if (parsed && (typeof parsed.bank_id === 'number' || typeof parsed.bank_id === 'string')) {
+        lastPracticeRaw.value = parsed
       }
     }
   } catch (e) { console.error('加载最近练习记录失败：', e) }
@@ -1218,7 +1248,7 @@ async function del(id: number) {
     openMenuId.value = null
     bankStatsMap.value.delete(id)
     if (lastPractice.value && lastPractice.value.bank_id === id) {
-      lastPractice.value = null
+      lastPracticeRaw.value = null
       try { await api.setSetting('last_practice', '') } catch {}
     }
     toastSuccess('题库已删除')

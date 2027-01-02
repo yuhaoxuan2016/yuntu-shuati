@@ -28,7 +28,7 @@ export interface GroupItem {
 export interface BankGroup {
   key: BankKey
   name: string
-  kind: 'local' | 'subscribed' | 'unknown'
+  kind: 'local' | 'subscribed' | 'unsubscribed' | 'unknown'
   /** 该库的题目没取到（离线/云端失败）⇒ 只报数量，不假装列表是完整的 */
   unreachable: boolean
   count: number
@@ -104,7 +104,7 @@ export function groupRecords (
   }
 
   // 本地库在前、订阅库其次、认不出的最后；同类型按数量多的在前（先看大头）
-  const rank = (g: BankGroup) => (g.kind === 'local' ? 0 : g.kind === 'subscribed' ? 1 : 2)
+  const rank = (g: BankGroup) => (g.kind === 'local' ? 0 : g.kind === 'subscribed' ? 1 : g.kind === 'unsubscribed' ? 2 : 3)
   groups.sort((a, b) => rank(a) - rank(b) || b.count - a.count || a.name.localeCompare(b.name, 'zh'))
   return groups
 }

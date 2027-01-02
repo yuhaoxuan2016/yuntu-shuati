@@ -42,14 +42,21 @@ console.log('\n— ② 题库数 / 题数：本地 + 订阅公共库（同名去
   check(/question_count/.test(tq), '题数取 question_count 字段')
 }
 
-console.log('\n— ③ 已掌握：全量已掌握记录数')
+console.log('\n— ③ 已掌握：与「我的题库」（本地+订阅）同口径')
 {
-  check(/const totalMastered = computed\(\(\) => recordCounts\.value\.mastered\)/.test(src), 'totalMastered 定义为 recordCounts.value.mastered')
+  check(/const totalMastered = computed\(\(\) => \{/.test(src), 'totalMastered 定义为 computed 块（按可选库过滤）')
+  const tm = sliceBetween('const totalMastered', 'function toggleMenu')
+  check(/bankStore\.banks\.map/.test(tm), 'totalMastered 读取本地题库 id')
+  check(/subs\.value\.map/.test(tm), 'totalMastered 读取订阅库 id')
+  check(/usable\.has\(k\)/.test(tm), 'totalMastered 只累加可选库的已掌握数')
+  check(/const masteredByBank = ref<Map<string, number>>\(new Map\(\)\)/.test(src), '有 masteredByBank 按库计数')
   check(!/for \(const s of bankStatsMap\.value\.values\(\)\) m \+= s\.mastered/.test(src), '旧的 bankStatsMap 累加实现已移除')
   check(/const recordCounts = ref\(\{ wrong: 0, fav: 0, mastered: 0 \}\)/.test(src), 'recordCounts 初始值含 mastered: 0')
   const lrc = sliceBetween('async function loadRecordCounts ()', 'loadRecordCounts()\n')
   check(/api\.listAllMasteredRecords\(\)/.test(lrc), 'loadRecordCounts 调用了 api.listAllMasteredRecords()')
   check(/mastered: \(m \|\| \[\]\)\.length/.test(lrc), 'mastered 计数取记录数组长度')
+  check(/masteredByBank\.value = mb/.test(lrc), 'loadRecordCounts 写回 masteredByBank')
+  check(/mb\.set\(k/.test(lrc), 'loadRecordCounts 按 bank_id 累加')
 }
 
 console.log('\n— ④ 本地题库统计保留（未被误删）')

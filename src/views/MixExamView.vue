@@ -251,21 +251,21 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { useBankStore } from '../stores/bank'
 import { api, Question } from '../utils/api'
 import { classifyQuestionType, gradeByState, isJudgeLike } from '../lib/exam'
 import { idb } from '../lib/db'
+import { bankLabel, type BankKey } from '../lib/practicable-banks'
 import { toastError, toastSuccess } from '../utils/toast'
 import QuestionCard, { type QuestionState } from '../components/QuestionCard.vue'
 
 const router = useRouter()
-const bankStore = useBankStore()
-const banks = computed(() => bankStore.banks)
+// 2027-01-02：可选库改「本地+订阅」——原先只读 bankStore.banks（本地）⇒ 纯订阅用户打开是空列表
+const banks = ref<{ id: BankKey; name: string; question_count: number }[]>([])
 const loading = ref(false)
 
 // 配置状态
-const selectedIds = ref<number[]>([])
-const counts = ref<Record<number, number>>({})
+const selectedIds = ref<BankKey[]>([])
+const counts = ref<Record<string, number>>({})
 const durationMinutes = ref(60)
 const started = ref(false)
 // 题型配比
@@ -285,7 +285,7 @@ const canStart = computed(() => {
 
 const totalCount = computed(() =>
   useTypeMix.value ? typeTotal.value
-    : selectedIds.value.reduce((s, id) => s + (counts.value[id] || 0), 0)
+    : selectedIds.value.reduce((s: number, id) => s + (counts.value[String(id)] || 0), 0)
 )
 
 // 考试状态
@@ -296,7 +296,7 @@ const submitted = ref(false)
 const examTimeUp = ref(false)
 const examRemaining = ref(0)
 const result = ref({ correct: 0, wrong: 0, unanswered: 0, score: 0, accuracy: 0 })
-const bankBreakdown = ref<{ bank_id: number; name: string; correct: number; wrong: number; unanswered: number }[]>([])
+const bankBreakdown = ref<{ bank_id: BankKey; name: string; correct: number; wrong: number; unanswered: number }[]>([])
 const reloadKey = ref(0)
 const autoNext = ref(false)
 // P2-18：交卷确认模态
@@ -315,7 +315,7 @@ const answeredCount = computed(() => {
 let examStartMs: number | null = null
 let timerId: number | null = null
 
-function toggleBank(id: number) {
+function toggleBank(id: BankKey) {
   const idx = selectedIds.value.indexOf(id)
   if (idx >= 0) {
     selectedIds.value.splice(idx, 1)
@@ -333,11 +333,11 @@ function toggleAll(e: Event) {
     selectedIds.value = []
   }
 }
-function onCountInput(b: { id: number; question_count: number }, val: string) {
+function onCountInput(b: { id: BankKey; question_count: number }, val: string) {
   const n = Math.max(1, Math.min(b.question_count, parseInt(val) || 0))
   counts.value[b.id] = n
 }
-function bankNameOf(id: number): string {
+function bankNameOf(id: BankKey): string {
   return banks.value.find(b => b.id === id)?.name || ''
 }
 
@@ -448,10 +448,10 @@ async function submit() {
   showSubmitConfirm.value = false
   stopTimer()
   let correct = 0, wrong = 0, unanswered = 0
-  const bd = new Map<number, { name: string; correct: number; wrong: number; unanswered: number }>()
+  const bd = new Map<BankKey, { name: string; correct: number; wrong: number; unanswered: number }>()
   // 2026-08-20：交卷统一判分（考试模式 deferSubmit 不锁定，交卷时才判定并补写状态供回顾）
   // 原「每答一题即 recordPractice」改为交卷后统一写入（答错自动进错题本）
-  const recs: { bank_id: number; question_id: number; user_answer: string | null; is_correct: boolean; duration_ms: number | null }[] = []
+  const recs: { bank_id: BankKey; question_id: number; user_answer: string | null; is_correct: boolean; duration_ms: number | null }[] = []
   for (const q of examQuestions.value) {
     const raw = answerStates.value.get(q.id)
     const b = bd.get(q.bank_id) || { name: bankNameOf(q.bank_id), correct: 0, wrong: 0, unanswered: 0 }
@@ -652,7 +652,8 @@ async function addWrongToBook() {
     for (const q of examQuestions.value) {
       const st = answerStates.value.get(q.id)
       if (!st || !st.submitted || st.isCorrect) continue // 跳过未答和正确的
-      if (!q.bank_id || q.bank_id <= 0) { skipped++; continue }
+      const bid = q.bank_id as any
+      if (!bid || (typeof bid === 'number' && bid <= 0)) { skipped++; continue }
       await api.markWrong(q.bank_id, q.id)
       added++
     }
@@ -692,7 +693,12 @@ function goHome() {
 onMounted(async () => {
   try {
     loading.value = true
-    await bankStore.load()
+    const pb = await api.listPracticableBanks()
+    banks.value = pb.map(b => ({
+      id: b.key,
+      name: b.kind === 'subscribed' ? `${bankLabel(b)}（订阅）` : bankLabel(b),
+      question_count: b.questionCount || 0,
+    }))
   } catch (e) {
     toastError('加载题库失败：' + (e instanceof Error ? e.message : String(e)))
   } finally {

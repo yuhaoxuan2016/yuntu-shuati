@@ -17,7 +17,7 @@
       >全部</button>
       <button
         v-for="b in banks"
-        :key="b.id"
+        :key="String(b.id)"
         class="scope-btn"
         :class="{ active: selectedBankId === b.id }"
         :title="`${b.name} · 每日建议 ${bankCap(b.id)} 题`"
@@ -159,6 +159,7 @@ import { api, Question } from '../utils/api'
 import { idb, normalizeTs } from '../lib/db'
 import { toastSuccess, toastInfo } from '../utils/toast'
 import QuestionCard from '../components/QuestionCard.vue'
+import { bankLabel } from '../lib/practicable-banks'
 import {
   calculateNextReview,
   calculateAutoQuality,
@@ -195,12 +196,12 @@ const MEMORY_OPTIONS = [
 const loaded = ref(false)
 const questions = ref<Question[]>([])
 const reviews = ref<Map<number, any>>(new Map()) // question_id -> 最新 review_record
-const bankNameMap = ref<Map<number, string>>(new Map())
+const bankNameMap = ref<Map<string, string>>(new Map())
 const favoriteIds = ref<Set<number>>(new Set())
 
 // 2026-08-23：按题库独立复习
 const banks = ref<any[]>([])
-const selectedBankId = ref<number | null>(null)
+const selectedBankId = ref<number | string | null>(null)
 // 2026-08-23：备考驱动动态配额——最早考期距今天数
 const daysToExam = ref<number | null>(null)
 
@@ -229,13 +230,18 @@ onMounted(async () => {
 // 全量加载：题目 + 复习记录 + 题库名
 async function loadData() {
   try {
-    // 题目（全量）
-    const allQuestions = await idb.listAll('questions')
-    questions.value = allQuestions
-    // 题库列表 + 题库名映射
-    const bankList = await api.listBanks()
-    banks.value = bankList
-    bankNameMap.value = new Map(bankList.map(b => [b.id, b.name]))
+    const allQuestions: any[] = (await idb.listAll('questions')) as any[]
+    // 2027-01-02：可选库改「本地+订阅」——原先 api.listBanks() 只有本地库 ⇒ 订阅库的复习记录永远不出现
+    const pb = await api.listPracticableBanks()
+    banks.value = pb.map(b => ({ id: b.key, name: bankLabel(b) }))
+    bankNameMap.value = new Map(banks.value.map(b => [String(b.id), b.name]))
+    // 订阅库题目只在云端：按订阅名单逐库取题，与本地题一起参与复习计算
+    try {
+      for (const ref of await api.listSubscriptions()) {
+        try { allQuestions.push(...(await api.listQuestions(ref))) } catch { /* 单库失败跳过 */ }
+      }
+    } catch { /* 订阅名单读不到：照旧只算本地题 */ }
+    questions.value = allQuestions as any
     // 复习记录（全量，取每题最新）
     const allReviews = await idb.listAll('review_records')
     reviews.value = new Map()
@@ -350,18 +356,18 @@ const todayEnd = computed(() => {
 const selectedBank = computed(() => banks.value.find(b => b.id === selectedBankId.value) || null)
 const selectedBankName = computed(() => selectedBank.value?.name || '全部题库')
 // 题库题数
-function bankQuestionCount(bankId: number): number {
-  return questions.value.filter(q => q.bank_id === bankId).length
+function bankQuestionCount(bankId: number | string): number {
+  return questions.value.filter(q => String(q.bank_id) === String(bankId)).length
 }
 // 单库每日配额（按题库规模 + 距考天数动态联动）
-function bankCap(bankId: number): number {
+function bankCap(bankId: number | string): number {
   return calculateDynamicCap(bankQuestionCount(bankId), daysToExam.value)
 }
 // 单库今日到期数（含顺延，用于 scope 角标）
-function bankDueCount(bankId: number): number {
-  return allDueList.value.filter(i => i.question.bank_id === bankId).length
+function bankDueCount(bankId: number | string): number {
+  return allDueList.value.filter(i => String(i.question.bank_id) === String(bankId)).length
 }
-function selectBank(id: number | null) {
+function selectBank(id: number | string | null) {
   selectedBankId.value = id
 }
 
@@ -392,7 +398,7 @@ const deferredCount = computed(() => Math.max(0, allDueCount.value - activeCap.v
 const allDueList = computed(() => {
   const list: { question: Question; strength: number; level: string; bankName: string; sinceText: string; stale: boolean }[] = []
   for (const q of questions.value) {
-    if (selectedBankId.value !== null && q.bank_id !== selectedBankId.value) continue
+    if (selectedBankId.value !== null && String(q.bank_id) !== String(selectedBankId.value)) continue
     const r = reviews.value.get(q.id)
     if (!r) continue
     // 2026-09-15 修复(P1-21)：next_review 现在是纪元毫秒数字，历史数据仍是 ISO 串，一律走 toReviewTs
@@ -413,7 +419,7 @@ const allDueList = computed(() => {
         question: q,
         strength,
         level: strengthLevel(strength),
-        bankName: bankNameMap.value.get(q.bank_id) || '未知题库',
+        bankName: bankNameMap.value.get(String(q.bank_id)) || '未知题库',
         sinceText: sinceText(r),
         stale: isStaleReview(r.last_review),
       })
@@ -434,12 +440,12 @@ const weakList = computed(() => {
   for (const q of questions.value) {
     // 2026-09-15 修复(P2-22)：与 allDueList 一样按选中题库过滤——原 weakList 恒跨全部题库，
     // 单库范围下「重点复习」队列（startWeak 由 weakList 构建）会练到范围外的题。
-    if (selectedBankId.value !== null && q.bank_id !== selectedBankId.value) continue
+    if (selectedBankId.value !== null && String(q.bank_id) !== String(selectedBankId.value)) continue
     const r = reviews.value.get(q.id)
     if (!r) continue
     const strength = getMemoryStrength(r.ease_factor ?? 2.5, r.interval ?? 0)
     if (strength < 40) {
-      list.push({ question: q, strength, level: strengthLevel(strength), bankName: bankNameMap.value.get(q.bank_id) || '未知题库' })
+      list.push({ question: q, strength, level: strengthLevel(strength), bankName: bankNameMap.value.get(String(q.bank_id)) || '未知题库' })
     }
   }
   return list.sort((a, b) => a.strength - b.strength).slice(0, 30)

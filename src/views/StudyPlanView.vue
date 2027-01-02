@@ -67,6 +67,9 @@
     <!-- 今日任务 -->
     <div v-if="currentPlan" class="today-task">
       <h3>今日学习任务</h3>
+      <p v-if="planMissingBanks.length" class="plan-missing">
+        ⚠️ 计划引用的题库已取消订阅或不可用：{{ planMissingBanks.join('、') }}。仍可继续练习，但不再记录错题/统计；重新订阅后恢复。
+      </p>
       <div class="task-summary">
         <div class="task-item">
           <span class="label">复习题目</span>
@@ -110,6 +113,12 @@ const plans = ref<any[]>([])
 // 而订阅库不落本地行 ⇒ rabbit 删掉本地库后选库列表直接空、创建按钮永远点不动（计划功能成空壳）。
 const banks = ref<PracticableBank[]>([])
 const currentPlan = ref<any>(null)
+// 2027-01-02：计划引用的库若已取消订阅/不可用（不在可选库清单）→ 明示提示（仍可出题，但不留痕）
+const planMissingBanks = computed<string[]>(() => {
+  const p = currentPlan.value
+  if (!p || !Array.isArray(p.bankIds)) return []
+  return p.bankIds.filter((k: any) => !banks.value.some(b => String(b.key) === String(k))).map(String)
+})
 const todayTask = ref<any>({ reviewQuestions: [], newQuestions: [], totalGoal: 0 })
 const completedQuestions = ref<number[]>([])
 // 2026-08-22：题目 id → 所属题库 id 映射（计划跨题库时，练习页需要按题库过滤队列）
@@ -309,7 +318,7 @@ function startPractice() {
 function getBankNames(bankIds: BankKey[]): string {
   return bankIds.map(id => {
     const bank = banks.value.find(b => String(b.key) === String(id))
-    return bank ? bankLabel(bank) : '未知题库'
+    return bank ? bankLabel(bank) : `已取消订阅或不可用（${String(id)}）`
   }).join('、')
 }
 
@@ -487,6 +496,8 @@ h2 {
   padding: 24px;
   margin-top: 24px;
 }
+
+.plan-missing { margin: 0 0 12px; font-size: 13px; color: var(--color-warning-text, #b45309); }
 
 .task-summary {
   display: flex;

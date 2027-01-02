@@ -12,7 +12,7 @@ export type BankKey = number | string
 export interface PracticableBank {
   key: BankKey
   name: string
-  kind: 'local' | 'subscribed'
+  kind: 'local' | 'subscribed' | 'unsubscribed'
   questionCount: number
   /** 订阅里有这个 ref，但公共库列表没取到（离线/被删/还没加载）⇒ 名字未知，调用方要如实标出来，别编一个 */
   unresolved: boolean

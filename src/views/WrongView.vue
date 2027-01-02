@@ -327,6 +327,20 @@ async function loadGlobal() {
     ])
     threshold.value = await api.getWrongMasterThreshold()
     const keys = [...new Set([...wrongRecs, ...masteredRecs].map((r: any) => String(r.bank_id ?? '')).filter(Boolean))]
+    // 2027-01-02：已取消订阅的公共库不在 practicableBanks（只列本地+订阅）——但错题/收藏记录还在；
+    // 用云端公共库列表补真名并标「已取消订阅」（不再显示「已不在可选列表的题库（ref）」）。
+    try {
+      const known = new Set(banks.map(b => String(b.key)))
+      const missing = keys.filter((k: string) => !known.has(k))
+      if (missing.length) {
+        const { listPublicBanks } = await import('../lib/exam')
+        const pubs: any[] = await listPublicBanks()
+        for (const k of missing) {
+          const p = pubs.find((x: any) => String(x._id) === k)
+          if (p) banks.push({ key: k, name: `${String(p.name || '')}（已取消订阅）`, kind: 'unsubscribed', questionCount: Number(p.question_count) || 0, unresolved: false })
+        }
+      }
+    } catch { /* 公共库列表取不到 → 维持原来的 unknown 降级 */ }
     // 订阅库的题在云端：按库取、限并发、单库失败只让那一组降级
     const qby = await loadQuestionsByBank(keys, (k) => api.listQuestions(resolveBankId(k)))
     // 2026-10-03：聚合视图的待重练组内也按错次降序（与单库一致；已掌握组保持原序）

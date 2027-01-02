@@ -138,6 +138,21 @@ pending.push((async () => {
   eq(await loadQuestionsByBank([], async () => []), {}, '空列表直接返回空对象')
 })())
 
+console.log('\n— ⑦ 已取消订阅的公共库（unsubscribed）排序在人前/unknown 前，名字用传入真名')
+{
+  const banks = buildPracticableBanks(LOCAL, SUBS, PUBS)
+  banks.push({ key: 'lquiz_banks_77', name: '某旧库（已取消订阅）', kind: 'unsubscribed', questionCount: 3, unresolved: false })
+  const rows = [
+    { bank_id: 'lquiz_banks_77', question_id: 9 },
+    { bank_id: 'lquiz_banks_14', question_id: 11 },
+    { bank_id: 6, question_id: 3 },
+    { bank_id: 'lquiz_banks_unknown', question_id: 1 },
+  ]
+  const g = groupRecords(rows, banks, { 'lquiz_banks_77': [{ id: 9, stem: '题 9' }], 'lquiz_banks_14': [{ id: 11, stem: '题 11' }], '6': [{ id: 3, stem: '本地题 3' }] })
+  eq(g.map(x => x.kind), ['local', 'subscribed', 'unsubscribed', 'unknown'], '排序：本地 → 订阅 → 已取消订阅 → unknown')
+  eq(g.find(x => x.kind === 'unsubscribed').name, '某旧库（已取消订阅）', '已取消订阅的库用传入真名（不再是「已不在可选列表」）')
+}
+
 Promise.all(pending).then(() => {
   console.log(failed ? `\n有失败：${failed} 项` : '\n全绿')
   process.exit(failed ? 1 : 0)
