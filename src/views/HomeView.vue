@@ -164,6 +164,7 @@
             <span v-if="b.creator_name" class="creator-pill">👤 {{ b.creator_name }}</span>
             <span class="count-pill">📝 {{ b.question_count || 0 }} 题</span>
           </div>
+          <p v-if="b.description" class="bank-desc">{{ b.description }}</p>
           <!-- 2026-09-28：订阅库的练习进度条（与本地库卡片同款式） -->
           <div v-if="subsProgress[String(b._id)]" class="progress-row">
             <div class="progress-bar">
@@ -210,6 +211,7 @@
             <!-- 展开归档组时得让用户看懂它为什么沉在这儿：状态写在卡片上，不靠分组标题猜 -->
             <span v-if="b.archived === true" class="archived-pill">📦 已归档 · 不再更新</span>
           </div>
+          <p v-if="b.description" class="bank-desc">{{ b.description }}</p>
           <div class="actions">
             <!-- 2026-09-27 订阅模式：公共库用**完整练习界面**（bankRef 作字符串 id ⇒ api 层读云端、不落本地）。
                  未订阅只练不留痕；订阅后才记录错题/统计。
@@ -1458,6 +1460,8 @@ onBeforeUnmount(() => {
 .section-sub { font-size: 12px; color: var(--color-text-tertiary); }
 .public-grid { margin-top: 0; }
 .public-card { border-color: var(--color-primary-light); background: linear-gradient(180deg, var(--color-card) 0%, rgba(124, 58, 237, 0.03) 100%); }
+/* 2027-01-02：公共题库卡片显示题库描述（背题模式怎么用 / 库内容说明）。 */
+.bank-desc { margin: -6px 0 12px; font-size: 12px; line-height: 1.5; color: var(--color-text-secondary); }
 .public-card:hover { border-color: var(--color-primary); }
 
 /* 添加到我的题库 */

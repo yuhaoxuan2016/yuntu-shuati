@@ -80,7 +80,7 @@ onMounted(load)
       <button class="back" @click="router.back()">← 返回</button>
       <div class="title">
         <h2>{{ bankName }}</h2>
-        <p class="sub">背题模式 · 只给答案与解析，不判分、不进考试抽取</p>
+        <p class="sub">背题模式 · 题目和选项都印在卡片上，先自己回忆，再点每题下的「标准答案」核对 · 不判分、不进考试抽取</p>
       </div>
       <button class="refresh" @click="load">刷新</button>
     </header>
