@@ -1,4 +1,4 @@
 User-agent: *
-Disallow: /wechat-qr.png
-Disallow: /placeholders/
-Disallow: /ops/
+Disallow: /
+
+# 2027-01-02: 全站禁止抓取（站点不参与搜索引擎收录）。robots.txt 仅约束守规范的爬虫，拦不住恶意扫描器。
