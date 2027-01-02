@@ -235,7 +235,7 @@
                 v-for="i in g.indexes"
                 :key="i"
                 class="nav-dot"
-                :class="getDotClass(i, displayQuestions[i]?.id)"
+                :class="getDotClass(i, orderedQuestions[i]?.id)"
                 :title="`第 ${i + 1} 题`"
                 @click="goToQuestion(i)"
               >{{ i + 1 }}</button>
@@ -512,8 +512,12 @@ const displayQuestions = computed(() => {
     return !typeFilter.value.includes(questionTypeLabel(q))
   })
 })
-// 2026-10-02：题号栏按题型分段（组序=首次出现序；first=组内第一题的展示下标，供组头跳转）
-const navGroups = computed(() => groupQuestionsByCategory(displayQuestions.value))
+// 2027-01-02：题目导航按「当前题序」分组——必须跟 order 同一套位置号（题卡 :index 显示的是 order 位置+1）。
+// 此前 navGroups 用 displayQuestions（题库原序）：顺序模式归拢后 order 不再是恒等排列，
+// 导航的分组/编号仍是原序 → 单选段缺号、多选号跑进多选段，题卡 477 对不上导航 478（rabbit 截图即此）。
+const orderedQuestions = computed(() => order.value.map(i => questions.value[i]).filter((q): q is Question => Boolean(q)))
+// 2026-10-02：题号栏按题型分段（组序=首次出现序；first=组内第一题的当前题序下标，供组头跳转）
+const navGroups = computed(() => groupQuestionsByCategory(orderedQuestions.value))
 
 // 2026-08-16：单题库「模拟考试」已取消（功能与「创建考试」重叠，且存在切模式计时器泄漏等缺陷）
 
@@ -1406,12 +1410,10 @@ function prev() {
   }
 }
 
-function goToQuestion(displayIndex: number) {
-  // displayIndex 是 displayQuestions 的下标，需要找到对应 qid，再找到 order 中的 current 位置
-  const target = displayQuestions.value[displayIndex]
-  if (!target) return
-  const orderIdx = order.value.findIndex(i => questions.value[i]?.id === target.id)
-  if (orderIdx >= 0) {
+// 2027-01-02：navGroups 建在 orderedQuestions 上 ⇒ 下标就是 order 的位置号（与题卡 :index 同一套号），
+// 直接赋值即可（原实现按 displayQuestions 下标→qid→order 位置换算，归拢后编号对不上）。
+function goToQuestion(orderIdx: number) {
+  if (orderIdx >= 0 && orderIdx < order.value.length) {
     current.value = orderIdx
   }
 }
@@ -1419,7 +1421,7 @@ function goToQuestion(displayIndex: number) {
 // 导航点状态：current/submitted/correct/wrong/fav
 function getDotClass(_listIndex: number, qid: number): string {
   const classes: string[] = []
-  // current 通过 qid 比较（因为 listIndex 是 displayQuestions 下标，current 是 order 下标）
+  // current 通过 qid 比较（listIndex 是 order 位置下标；按 qid 比更稳，不受题序重排影响）
   const currentQid = currentQuestion.value?.id
   if (qid === currentQid) classes.push('current')
   const state = answerStates.value.get(qid)

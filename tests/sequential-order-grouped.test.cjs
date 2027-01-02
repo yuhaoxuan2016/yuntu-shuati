@@ -77,6 +77,11 @@ console.log('\n— ② PracticeView.vue 源码接线')
   for (let i = start + 1; i < lines.length; i++) { if (/^\}/.test(lines[i])) { end = i; break } }
   const body = end >= 0 ? lines.slice(start, end + 1).join('\n') : ''
   eq(body.length > 0 && !/sequentialOrderIndexes/.test(body), true, 'restoreProgress 函数体不含 sequentialOrderIndexes')
+  eq(/const orderedQuestions = computed\(\(\) => order\.value\.map\(i => questions\.value\[i\]\)/.test(src), true, '有 orderedQuestions（order → 题）')
+  eq(/const navGroups = computed\(\(\) => groupQuestionsByCategory\(orderedQuestions\.value\)\)/.test(src), true, 'navGroups 按 orderedQuestions 分组（跟当前题序同号）')
+  eq(/groupQuestionsByCategory\(displayQuestions\.value\)/.test(src), false, 'navGroups 不再用 displayQuestions（题库原序）分组')
+  eq(/getDotClass\(i, orderedQuestions\[i\]\?\.id\)/.test(src), true, '圆点高亮 qid 取自 orderedQuestions')
+  eq(/function goToQuestion\(orderIdx: number\)/.test(src), true, 'goToQuestion 改为直接收 order 位置号')
 }
 
 console.log(failed ? `\n有失败：${failed} 项` : '\n全绿')
