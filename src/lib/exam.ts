@@ -138,6 +138,14 @@ export function groupQuestionsByCategory (items: Array<{ type?: string | null; o
   return groups
 }
 
+// 2027-01-02：顺序练习的题序——按题型归拢（组序=首次出现序＝与题号栏分组同源；组内保持原序）。
+// 修：源序把多选穿插在单选里的题库（如「变电安规1月培训」），顺序练习的「下一题」会从单选突然跳多选。
+export function sequentialOrderIndexes (items: Array<{ type?: string | null; options?: string | null; answer?: string | null }>): number[] {
+  const out: number[] = []
+  for (const g of groupQuestionsByCategory(items)) for (const i of g.indexes) out.push(i)
+  return out
+}
+
 // 判断题答案统一为 'true'/'false'（A=首个选项对应的真值，兼容 answer 直接存判断词）
 // 2026-08-23 修复：空答案默认返回 '' 而非 'true'，避免误判为正确
 export function judgeAnswerBool(ans: string | null, options: string[] | null): string {

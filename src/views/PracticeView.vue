@@ -256,7 +256,7 @@ import { toastError, toastSuccess, toastInfo } from '../utils/toast'
 import { useBankStore } from '../stores/bank'
 import { idb } from '../lib/db'
 import QuestionCard, { type QuestionState } from '../components/QuestionCard.vue'
-import { classifyQuestionType, TYPE_LABELS, groupQuestionsByCategory } from '../lib/exam'
+import { classifyQuestionType, TYPE_LABELS, groupQuestionsByCategory, sequentialOrderIndexes } from '../lib/exam'
 import { calculateAutoQuality, calculateNextReview, qualityLabel, labelToQuality, formatDate, computeNextReviewTs, toReviewTs, type QualityLabel } from '../lib/spaced-repetition'
 import { formatSyncDetail } from '../lib/sync-format'
 import { getWebSyncStatus, getLastPullAt, isPullInFlight, listProgressHistory, rollbackProgress, isCloudEnabled, autoPullDueOnOpen, getLastSyncOkAt } from '../lib/cloud'
@@ -421,7 +421,7 @@ async function onRestoreArchive (h: any) {
     const done = await restoreLocalArchive(historyBankRef.value, h.saved_at)
     if (!done) { toastError('恢复失败：该版本已不在硬存档里'); return }
     showHistory.value = false
-    reportRestore(await restoreProgress(), '已从本机硬存档恢复该版本')
+    reportRestore(await restoreAndAlign(), '已从本机硬存档恢复该版本')
     await refreshHistory()
   } catch (e: any) {
     toastError('恢复失败：' + String((e && e.message) || e))
@@ -445,7 +445,7 @@ async function onRollback (h: any) {
     const done = await rollbackProgress(historyBankRef.value, h.saved_at)
     if (!done) { toastError('恢复失败：该版本已不在历史里'); return }
     showHistory.value = false
-    reportRestore(await restoreProgress(), '已恢复该版本进度')   // 就地重载，用户立刻看到题号回退
+    reportRestore(await restoreAndAlign(), '已恢复该版本进度')   // 就地重载，用户立刻看到题号回退
     await refreshHistory()
   } catch (e: any) {
     toastError('恢复失败：' + String((e && e.message) || e))
@@ -498,7 +498,8 @@ function rebuildOrderFromFilter() {
     const allowed = new Set(filtered.map(q => q.id))
     order.value = order.value.filter(i => allowed.has(questions.value[i]?.id))
   } else {
-    order.value = filtered.map(q => idxMap.get(q.id)).filter((i): i is number => i !== undefined && i >= 0)
+    const flat = sequentialOrderIndexes(filtered).map(i => filtered[i].id)
+    order.value = flat.map(id => idxMap.get(id)).filter((i): i is number => i !== undefined && i >= 0)
   }
   current.value = 0
   scheduleSave()
@@ -578,7 +579,7 @@ onMounted(async () => {
       }
     }
     if (!planQueueReady.value) {
-      order.value = questions.value.map((_, i) => i)
+      order.value = sequentialOrderIndexes(questions.value)
     }
     // 加载收藏列表
     try {
@@ -589,7 +590,7 @@ onMounted(async () => {
     }
     if (!isPlanMode) {
       // 计划模式不恢复普通练习进度（避免计划队列污染/被污染）
-      await restoreProgress()
+      await restoreAndAlign()
       await refreshHistory()   // 2026-10-05：同时载入历史版本（按钮仅在非空时出现）
     }
   } catch (e) {
@@ -655,7 +656,7 @@ async function restoreProgress(): Promise<RestoreOutcome> {
       } else if (mode.value === 'random') {
         order.value = shuffle(questions.value.map((_, i) => i))
       }
-      // 顺序模式下 order.value 已是 [0,1,...,n-1]
+      // 2027-01-02：顺序模式题序由 alignSequentialOrder 统一重排为按题型归拢（不再假设 [0..n-1]）
     } else if (mode.value === 'random') {
       order.value = shuffle(questions.value.map((_, i) => i))
     }
@@ -706,6 +707,24 @@ async function restoreProgress(): Promise<RestoreOutcome> {
   }
 }
 
+// 2027-01-02：顺序模式统一用「按题型归拢」的新题序——历史进度里混排的 order_ids 不再沿用；
+// 当前题按题目 id 重定位（已答状态按题目 id 存，不受题序影响）。
+function alignSequentialOrder(): void {
+  if (mode.value !== 'order' || isPlanMode) return
+  const curId = currentQuestion.value?.id
+  order.value = sequentialOrderIndexes(questions.value)
+  if (curId != null) {
+    const pos = order.value.findIndex(i => questions.value[i]?.id === curId)
+    if (pos >= 0) current.value = pos
+  }
+}
+// 恢复进度后统一走它：只在恢复成功（applied）时重排题序
+async function restoreAndAlign(): Promise<RestoreOutcome> {
+  const r = await restoreProgress()
+  if (r === 'applied') alignSequentialOrder()
+  return r
+}
+
 // 模式切换：重新生成顺序并回到第一题（恢复阶段跳过）
 watch(mode, async (m) => {
   if (restoring.value) return
@@ -727,7 +746,8 @@ watch(mode, async (m) => {
       order.value = []
     }
   } else {
-    order.value = filtered.map(q => idxMap.get(q.id)).filter((i): i is number => i !== undefined && i >= 0)
+    const flat = sequentialOrderIndexes(filtered).map(i => filtered[i].id)
+    order.value = flat.map(id => idxMap.get(id)).filter((i): i is number => i !== undefined && i >= 0)
   }
   current.value = 0
   scheduleSave()
@@ -922,7 +942,7 @@ async function reloadProgressAfterSync () {
   try {
     if (!questions.value.length) return          // 题目还没载完（与 restoreProgress 的 'not-loaded' 同口径）
     suppressRestoredBanner = true
-    await restoreProgress()
+    await restoreAndAlign()
   } catch (e: any) {
     console.warn('[practice] 同步后重读进度失败（界面保持原样）', e)
   } finally {
@@ -1438,7 +1458,8 @@ async function restart() {
   mode.value = 'order'
   // 2026-08-16：Map 查表避免 O(N²) 卡死
   const idxMap = new Map(questions.value.map((q, i) => [q.id, i]))
-  order.value = displayQuestions.value.map(q => idxMap.get(q.id)).filter((i): i is number => i !== undefined && i >= 0)
+  const flat = sequentialOrderIndexes(displayQuestions.value).map(i => displayQuestions.value[i].id)
+  order.value = flat.map(id => idxMap.get(id)).filter((i): i is number => i !== undefined && i >= 0)
   answerStates.value = new Map()
   finished.value = false
   restoredBanner.value = false
