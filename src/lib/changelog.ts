@@ -15,9 +15,13 @@ export interface ChangelogEntry {
 
 /**
  * 更新日志，**按版本从新到旧**排列。
- * 当前共 106 条，最新 v1.2.110，最早 v0.1.0。
+ * 当前共 107 条，最新 v1.2.111，最早 v0.1.0。
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    ver: "v1.2.111",
+    html: "<ul><li>公告栏标题后补上<b>发布日期</b>（如：📢 公告 · 2027-01-02）</li></ul>",
+  },
   {
     ver: "v1.2.110",
     html: "<ul><li>新增<b>首页公告栏</b>（每日一诗上方，有公告才显示）；<b>每日一诗</b>扩到 40 首</li></ul>",
